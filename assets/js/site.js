@@ -16,6 +16,30 @@
     return document.documentElement.getAttribute('lang') === 'ml' ? 'ml' : 'en';
   }
 
+  function safeStorageGet(storeName, key) {
+    try {
+      return window[storeName].getItem(key);
+    } catch {
+      return null;
+    }
+  }
+
+  function safeStorageSet(storeName, key, val) {
+    try {
+      window[storeName].setItem(key, val);
+    } catch {
+      /* Ignore storage quota or privacy-mode errors */
+    }
+  }
+
+  function safeStorageRemove(storeName, key) {
+    try {
+      window[storeName].removeItem(key);
+    } catch {
+      /* Ignore storage access errors */
+    }
+  }
+
   function padDay(n) {
     return String(n).padStart(2, '0');
   }
@@ -629,13 +653,13 @@
       }
     }
 
-    const saved = localStorage.getItem('elamthottam_lang') || 'en';
+    const saved = safeStorageGet('localStorage', 'elamthottam_lang') || 'en';
     applyLang(saved);
 
     buttons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const next = getLang() === 'ml' ? 'en' : 'ml';
-        localStorage.setItem('elamthottam_lang', next);
+        safeStorageSet('localStorage', 'elamthottam_lang', next);
         applyLang(next);
       });
     });
@@ -1291,6 +1315,7 @@
     const scriptSecretEl = document.getElementById('na-script-secret');
     const copyHeadersBtn = document.getElementById('copy-sheet-headers');
     const copyRowBtn = document.getElementById('btn-copy-row');
+    const clearComposerBtn = document.getElementById('btn-clear-composer');
     const sendSheetBtn = document.getElementById('btn-send-sheet');
     const openIssueBtn = document.getElementById('btn-open-issue');
     const statusEl = document.getElementById('composer-status');
@@ -1306,15 +1331,21 @@
       dateEl.value = new Date().toISOString().slice(0, 10);
     }
     if (scriptUrlEl) {
-      scriptUrlEl.value = localStorage.getItem('elamthottam_news_script_url') || '';
+      scriptUrlEl.value = safeStorageGet('localStorage', 'elamthottam_news_script_url') || '';
       scriptUrlEl.addEventListener('input', () => {
-        localStorage.setItem('elamthottam_news_script_url', scriptUrlEl.value.trim());
+        safeStorageSet('localStorage', 'elamthottam_news_script_url', scriptUrlEl.value.trim());
       });
     }
     if (scriptSecretEl) {
-      scriptSecretEl.value = localStorage.getItem('elamthottam_news_script_secret') || '';
+      // Migrate/clear any legacy persistent secret from localStorage
+      safeStorageRemove('localStorage', 'elamthottam_news_script_secret');
+      scriptSecretEl.value = safeStorageGet('sessionStorage', 'elamthottam_news_script_secret') || '';
       scriptSecretEl.addEventListener('input', () => {
-        localStorage.setItem('elamthottam_news_script_secret', scriptSecretEl.value);
+        if (scriptSecretEl.value) {
+          safeStorageSet('sessionStorage', 'elamthottam_news_script_secret', scriptSecretEl.value);
+        } else {
+          safeStorageRemove('sessionStorage', 'elamthottam_news_script_secret');
+        }
       });
     }
 
@@ -1334,7 +1365,7 @@
         summaryEn: String((summaryEnEl && summaryEnEl.value) || '').trim(),
         category: cat,
         date: rawDate,
-        image: normalizeNewsImageUrl(rawImage) || rawImage,
+        image: normalizeNewsImageUrl(rawImage),
         link: String((linkEl && linkEl.value) || '').trim(),
         pinned: Boolean(pinnedEl && pinnedEl.checked),
         titleMl: String((titleMlEl && titleMlEl.value) || '').trim(),
@@ -1395,17 +1426,61 @@
       el.addEventListener('change', renderComposerPreview);
     });
 
+    function legacyCopy(text) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = document.execCommand('copy');
+        ta.remove();
+        return ok;
+      } catch {
+        return false;
+      }
+    }
+
+    function copyTextWithFallback(text, successMsg, fallbackMsg) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(
+          () => showStatus(successMsg, 'success'),
+          () => {
+            if (legacyCopy(text)) showStatus(successMsg, 'success');
+            else showStatus(fallbackMsg, 'error');
+          }
+        );
+        return;
+      }
+      if (legacyCopy(text)) showStatus(successMsg, 'success');
+      else showStatus(fallbackMsg, 'error');
+    }
+
+    function validateDraftUrls(d) {
+      const rawImg = String((imageEl && imageEl.value) || '').trim();
+      if (rawImg && !normalizeNewsImageUrl(rawImg)) {
+        showStatus('Invalid Image URL — use an https:// image link or Google Drive share link.', 'error');
+        if (imageEl) imageEl.focus();
+        return false;
+      }
+      if (d.link && !isSafeNewsUrl(d.link)) {
+        showStatus('Invalid Related Link — use https://, http://, mailto:, tel:, or a relative .html link.', 'error');
+        if (linkEl) linkEl.focus();
+        return false;
+      }
+      return true;
+    }
+
     if (copyHeadersBtn) {
       copyHeadersBtn.addEventListener('click', () => {
         const tsv = HEADER_COLS.join('\t');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(tsv).then(
-            () => showStatus('Copied Row 1 headers (A1:I1). Paste into cell A1 of your Google Sheet.', 'success'),
-            () => showStatus('Clipboard copy blocked — headers: ' + HEADER_COLS.join(', '), 'error')
-          );
-        } else {
-          showStatus('Headers: ' + HEADER_COLS.join(', '), 'success');
-        }
+        copyTextWithFallback(
+          tsv,
+          'Copied Row 1 headers (A1:I1). Paste into cell A1 of your Google Sheet.',
+          'Clipboard copy blocked — headers: ' + HEADER_COLS.join(', ')
+        );
       });
     }
 
@@ -1414,8 +1489,11 @@
         const d = readDraft();
         if (!d.titleEn || !d.summaryEn) {
           showStatus('Please enter Title (English) and Summary (English) first.', 'error');
+          if (!d.titleEn && titleEnEl) titleEnEl.focus();
+          else if (summaryEnEl) summaryEnEl.focus();
           return;
         }
+        if (!validateDraftUrls(d)) return;
         const rowTsv = [
           cleanCell(d.titleEn),
           cleanCell(d.summaryEn),
@@ -1427,12 +1505,25 @@
           cleanCell(d.titleMl),
           cleanCell(d.summaryMl)
         ].join('\t');
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          navigator.clipboard.writeText(rowTsv).then(
-            () => showStatus('Copied row! Open Google Sheet and paste into the first empty cell in Column A.', 'success'),
-            () => showStatus('Could not copy automatically; allow clipboard access.', 'error')
-          );
-        }
+        copyTextWithFallback(
+          rowTsv,
+          'Copied row! Open Google Sheet and paste into the first empty cell in Column A.',
+          'Could not copy automatically — please allow clipboard access or use Google Form.'
+        );
+      });
+    }
+
+    if (clearComposerBtn) {
+      clearComposerBtn.addEventListener('click', () => {
+        [titleEnEl, summaryEnEl, imageEl, linkEl, titleMlEl, summaryMlEl].forEach((el) => {
+          if (el) el.value = '';
+        });
+        if (categoryEl) categoryEl.value = 'liturgy';
+        if (dateEl) dateEl.value = new Date().toISOString().slice(0, 10);
+        if (pinnedEl) pinnedEl.checked = false;
+        renderComposerPreview();
+        showStatus('Form cleared.', 'success');
+        if (titleEnEl) titleEnEl.focus();
       });
     }
 
@@ -1443,6 +1534,7 @@
           showStatus('Please enter Title (English) and Summary (English) first.', 'error');
           return;
         }
+        if (!validateDraftUrls(d)) return;
         const scriptUrl = String((scriptUrlEl && scriptUrlEl.value) || '').trim();
         if (!/^https:\/\/script\.google\.com\//i.test(scriptUrl)) {
           showStatus('Paste your Google Apps Script Web App URL under "Direct Publish Settings" first (or use "Copy Row for Sheet").', 'error');

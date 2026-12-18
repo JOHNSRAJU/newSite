@@ -1,18 +1,20 @@
 /**
  * Google Apps Script Web App for St. Antony the Abbot Church, Elamthottam
- * Allows authorized parish maintainers to insert formatted news rows directly
- * into Google Sheet Row 2 (right below the header row).
+ * Allows authorized parish maintainers (with NEWS_ADMIN_SECRET) to insert
+ * validated news rows into Google Sheet Row 2 WITHOUT granting anyone direct
+ * Google Sheet edit permission.
  *
  * Setup:
  * 1. Open your Google Sheet -> Extensions -> Apps Script.
  * 2. Paste this file into Code.gs and save.
- * 3. (Recommended) Go to Project Settings -> Script properties and add:
- *      NEWS_ADMIN_SECRET = <your chosen secret passcode>
+ * 3. (REQUIRED) Go to Project Settings -> Script properties and add:
+ *      NEWS_ADMIN_SECRET = <strong random secret passcode>
+ *    NOTE: Requests are rejected (fail-closed) until NEWS_ADMIN_SECRET is set.
  * 4. Click Deploy -> New deployment -> Web app:
  *      Execute as: Me
  *      Who has access: Anyone
  * 5. Copy the Web App URL (https://script.google.com/macros/s/.../exec)
- *    and paste it into news-admin.html -> "Direct Google Sheet Sync".
+ *    and paste it into news-admin.html -> "Direct Publish Settings".
  */
 
 var HEADERS = [
@@ -26,6 +28,12 @@ var HEADERS = [
   'titleMl',
   'summaryMl'
 ];
+
+var ALLOWED_CATEGORIES = {
+  liturgy: true,
+  feasts: true,
+  media: true
+};
 
 function ensureHeaders(sheet) {
   var lastCol = sheet.getLastColumn();
@@ -42,18 +50,75 @@ function jsonResponse(obj) {
   );
 }
 
+/**
+ * Constant-time string comparison to avoid timing leaks on passcode checks.
+ */
+function secretsMatch(a, b) {
+  var sa = String(a || '');
+  var sb = String(b || '');
+  if (!sa || !sb || sa.length !== sb.length) return false;
+  var diff = 0;
+  for (var i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+/**
+ * Trim, cap length, and neutralize Google Sheets formula injection (=, +, -, @).
+ */
+function safeSheetCell(val, maxLen) {
+  var s = String(val || '').replace(/[\r\n\t]+/g, ' ').trim();
+  if (maxLen && s.length > maxLen) s = s.slice(0, maxLen);
+  if (/^[=+\-@]/.test(s)) s = "'" + s;
+  return s;
+}
+
+function isSafeHttpOrPageUrl(val) {
+  var s = String(val || '').trim();
+  if (!s) return true;
+  return /^(https?:\/\/\S+|mailto:\S+|tel:[+0-9\s-]+|#[a-zA-Z0-9_-]+|\/?[a-zA-Z0-9_./-]+\.html(?:[?#]\S*)?)$/i.test(s);
+}
+
+function isSafeImageUrl(val) {
+  var s = String(val || '').trim();
+  if (!s) return true;
+  return /^https?:\/\/\S+$/i.test(s);
+}
+
 function doPost(e) {
   try {
     var payload = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     var expectedSecret = PropertiesService.getScriptProperties().getProperty('NEWS_ADMIN_SECRET');
-    if (expectedSecret && String(payload.secret || '') !== expectedSecret) {
+
+    // Fail-closed: require NEWS_ADMIN_SECRET to be configured server-side
+    if (!expectedSecret) {
+      return jsonResponse({
+        ok: false,
+        error: 'Server misconfigured: set NEWS_ADMIN_SECRET in Apps Script Project Settings -> Script properties.'
+      });
+    }
+    if (!secretsMatch(payload.secret, expectedSecret)) {
       return jsonResponse({ ok: false, error: 'Unauthorized: invalid passcode.' });
     }
 
-    var titleEn = String(payload.titleEn || '').trim();
-    var summaryEn = String(payload.summaryEn || '').trim();
+    var titleEn = safeSheetCell(payload.titleEn, 200);
+    var summaryEn = safeSheetCell(payload.summaryEn, 1200);
     if (!titleEn || !summaryEn) {
       return jsonResponse({ ok: false, error: 'titleEn and summaryEn are required.' });
+    }
+
+    var rawCat = String(payload.category || 'liturgy').trim().toLowerCase();
+    var category = ALLOWED_CATEGORIES[rawCat] ? rawCat : 'liturgy';
+
+    var rawImage = String(payload.image || '').trim();
+    if (!isSafeImageUrl(rawImage)) {
+      return jsonResponse({ ok: false, error: 'Image URL must start with https:// or http://.' });
+    }
+
+    var rawLink = String(payload.link || '').trim();
+    if (!isSafeHttpOrPageUrl(rawLink)) {
+      return jsonResponse({ ok: false, error: 'Related link must be a valid https://, http://, mailto:, tel:, or .html URL.' });
     }
 
     var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
@@ -62,13 +127,13 @@ function doPost(e) {
     var rowValues = [
       titleEn,
       summaryEn,
-      String(payload.category || 'liturgy').trim(),
-      String(payload.date || '').trim(),
-      String(payload.image || '').trim(),
-      String(payload.link || '').trim(),
+      category,
+      safeSheetCell(payload.date, 80),
+      safeSheetCell(rawImage, 500),
+      safeSheetCell(rawLink, 500),
       payload.pinned === true || String(payload.pinned).toLowerCase() === 'true' ? 'true' : 'false',
-      String(payload.titleMl || '').trim(),
-      String(payload.summaryMl || '').trim()
+      safeSheetCell(payload.titleMl, 240),
+      safeSheetCell(payload.summaryMl, 1500)
     ];
 
     sheet.insertRowAfter(1);
