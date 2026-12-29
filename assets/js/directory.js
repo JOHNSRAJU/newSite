@@ -112,65 +112,89 @@
       type: 'family',
       ward: '1',
       serial: '1',
-      name: 'Sample Member Family',
+      name: 'Sample Member Head',
       houseOrOrg: 'Demo House, Elamthottam',
       phone: '7034863809',
       phones: [MOCK_MEMBER_PHONE],
       email: 'member.demo@example.com',
       address: 'Ward 1, Near Parish Hall, Elamthottam (Demo)',
-      notes: 'Mock member login (7034863809) — read-only view.'
+      notes: 'Mock member login (7034863809) — read-only view.',
+      members: [
+        { name: 'Sample Mary', relation: 'Wife', phone: '' },
+        { name: 'Sample Joseph', relation: 'Son', phone: '9000000011' },
+        { name: 'Sample Anna', relation: 'Daughter', phone: '' }
+      ]
     },
     {
       id: 'sample-family-2',
       type: 'family',
       ward: '1',
       serial: '2',
-      name: 'Sample Family Joseph',
+      name: 'Sample Joseph Head',
       houseOrOrg: 'Hill View House (Mock)',
       phone: '9000000004, 9000000005',
       phones: ['+919000000004', '+919000000005'],
       email: '',
       address: 'Ward 1, Elamthottam, Pala 686651 (Demo)',
-      notes: 'Demo card showing multiple direct-call numbers.'
+      notes: 'Demo card showing multiple direct-call numbers.',
+      members: [
+        { name: 'Sample Elsy', relation: 'Wife', phone: '' },
+        { name: 'Sample Tom', relation: 'Son', phone: '9000000012' },
+        { name: 'Sample Lissy', relation: 'Daughter-in-law', phone: '' },
+        { name: 'Sample Baby', relation: 'Grandson', phone: '' }
+      ]
     },
     {
       id: 'sample-family-3',
       type: 'family',
       ward: '2',
       serial: '1',
-      name: 'Sample Family Kurian',
+      name: 'Sample Kurian Head',
       houseOrOrg: 'Green Valley House (Mock)',
       phone: '9000000006',
       phones: ['+919000000006'],
       email: '',
       address: 'Ward 2, Elamthottam, Pala 686651 (Demo)',
-      notes: 'Placeholder entry for mock preview mode.'
+      notes: 'Placeholder entry for mock preview mode.',
+      members: [
+        { name: 'Sample Gracy', relation: 'Wife', phone: '' },
+        { name: 'Sample Mathew', relation: 'Father', phone: '' },
+        { name: 'Sample Rosamma', relation: 'Mother', phone: '' }
+      ]
     },
     {
       id: 'sample-family-4',
       type: 'family',
       ward: '3',
       serial: '1',
-      name: 'Sample Family Mathew',
+      name: 'Sample Mathew Head',
       houseOrOrg: 'Palm Grove House (Mock)',
       phone: '9000000007',
       phones: ['+919000000007'],
       email: '',
       address: 'Ward 3, Elamthottam, Pala 686651 (Demo)',
-      notes: 'Placeholder entry for mock preview mode.'
+      notes: 'Placeholder entry for mock preview mode.',
+      members: [
+        { name: 'Sample Tessy', relation: 'Wife', phone: '' },
+        { name: 'Sample Riya', relation: 'Daughter', phone: '9000000013' }
+      ]
     },
     {
       id: 'sample-cooperating-1',
       type: 'cooperating',
       ward: '5',
       serial: '1',
-      name: 'Sample Family George',
+      name: 'Sample George Head',
       houseOrOrg: 'City Residence (Mock)',
       phone: '9000000008',
       phones: ['+919000000008'],
       email: 'george.demo@example.com',
       address: 'Kakkanad, Kochi, Kerala (Outside / Demo)',
-      notes: 'Placeholder cooperating family entry.'
+      notes: 'Placeholder cooperating family entry.',
+      members: [
+        { name: 'Sample Mini', relation: 'Wife', phone: '' },
+        { name: 'Sample Kevin', relation: 'Son', phone: '' }
+      ]
     }
   ];
 
@@ -211,11 +235,14 @@
     try {
       var saved = safeParseArray(localStorage.getItem(STORAGE_ENTRIES_KEY));
       if (saved) {
-        // Upgrade older 3-item placeholder cache automatically while leaving real imports untouched.
-        var onlyOldSamples = saved.length > 0 && saved.every(function (item) {
+        // Upgrade older placeholder-only caches automatically while leaving real imports untouched.
+        var onlySamples = saved.length > 0 && saved.every(function (item) {
           return item && typeof item.id === 'string' && item.id.indexOf('sample-') === 0;
         });
-        if (!onlyOldSamples || saved.length >= DEFAULT_ENTRIES.length) return saved;
+        var hasMembersSample = saved.some(function (item) {
+          return item && Array.isArray(item.members) && item.members.length > 0;
+        });
+        if (!onlySamples || (saved.length >= DEFAULT_ENTRIES.length && hasMembersSample)) return saved;
       }
     } catch { /* ignore storage errors */ }
     return DEFAULT_ENTRIES.slice();
@@ -414,8 +441,13 @@
       el('dir-phone-display').textContent = currentPhone + (member.ward ? ' • Ward ' + member.ward : '');
       el('dir-admin-toggle').hidden = !isAdmin;
       el('dir-admin-panel').hidden = !isAdmin;
+      isHubView = true;
+      activeFilter = 'all';
+      selectedWard = '';
+      if (el('dir-search')) el('dir-search').value = '';
+      if (wardSelect) wardSelect.value = '';
       showOnly('dashboard');
-      renderGrid();
+      updateView();
       if (isAdmin) renderAuthList();
     }
 
@@ -475,9 +507,225 @@
       applySession(target);
     });
 
+    var RELATION_OPTIONS = [
+      'Wife', 'Husband', 'Son', 'Daughter',
+      'Father', 'Mother', 'Brother', 'Sister',
+      'Daughter-in-law', 'Son-in-law', 'Grandson', 'Granddaughter', 'Other'
+    ];
+    var isHubView = true;
+
+    function normalizeMembers(raw) {
+      if (!Array.isArray(raw)) return [];
+      return raw
+        .map(function (m) {
+          if (!m || typeof m !== 'object') return null;
+          var name = String(m.name || '').trim().slice(0, 120);
+          if (!name) return null;
+          return {
+            name: name,
+            relation: String(m.relation || 'Member').trim().slice(0, 60),
+            phone: String(m.phone || '').trim().slice(0, 30)
+          };
+        })
+        .filter(Boolean);
+    }
+
+    function addMemberEditorRow(member) {
+      var editor = el('dir-members-editor');
+      if (!editor) return;
+      var m = member || { name: '', relation: 'Wife', phone: '' };
+      var row = document.createElement('div');
+      row.className = 'dir-member-edit-row';
+
+      var nameInp = document.createElement('input');
+      nameInp.type = 'text';
+      nameInp.placeholder = 'Member name';
+      nameInp.maxLength = 120;
+      nameInp.value = m.name || '';
+      nameInp.setAttribute('data-mem-name', '1');
+
+      var relSel = document.createElement('select');
+      relSel.setAttribute('data-mem-rel', '1');
+      RELATION_OPTIONS.forEach(function (optText) {
+        var o = document.createElement('option');
+        o.value = optText;
+        o.textContent = optText;
+        if (m.relation === optText) o.selected = true;
+        relSel.appendChild(o);
+      });
+      if (m.relation && RELATION_OPTIONS.indexOf(m.relation) === -1) {
+        var customOpt = document.createElement('option');
+        customOpt.value = m.relation;
+        customOpt.textContent = m.relation;
+        customOpt.selected = true;
+        relSel.appendChild(customOpt);
+      }
+
+      var phoneInp = document.createElement('input');
+      phoneInp.type = 'tel';
+      phoneInp.placeholder = 'Phone (optional)';
+      phoneInp.maxLength = 30;
+      phoneInp.value = m.phone || '';
+      phoneInp.setAttribute('data-mem-phone', '1');
+      phoneInp.style.gridColumn = '1 / -1';
+
+      var acts = document.createElement('div');
+      acts.className = 'dir-member-edit-actions';
+      var rmBtn = document.createElement('button');
+      rmBtn.type = 'button';
+      rmBtn.className = 'members-del-btn';
+      rmBtn.textContent = 'Remove';
+      rmBtn.addEventListener('click', function () { row.remove(); });
+      acts.appendChild(rmBtn);
+
+      row.appendChild(nameInp);
+      row.appendChild(relSel);
+      row.appendChild(phoneInp);
+      row.appendChild(acts);
+      editor.appendChild(row);
+    }
+
+    function readMemberEditorRows() {
+      var editor = el('dir-members-editor');
+      if (!editor) return [];
+      var out = [];
+      editor.querySelectorAll('.dir-member-edit-row').forEach(function (row) {
+        var n = String((row.querySelector('[data-mem-name]') || {}).value || '').trim();
+        if (!n) return;
+        var r = String((row.querySelector('[data-mem-rel]') || {}).value || 'Member').trim();
+        var p = String((row.querySelector('[data-mem-phone]') || {}).value || '').trim();
+        out.push({ name: n, relation: r, phone: p });
+      });
+      return out;
+    }
+
+    el('dir-add-member-row')?.addEventListener('click', function () {
+      addMemberEditorRow();
+    });
+
+    function syncFilterPills() {
+      document.querySelectorAll('[data-dir-filter]').forEach(function (b) {
+        b.classList.toggle('active', (b.getAttribute('data-dir-filter') || 'all') === activeFilter);
+      });
+      if (wardSelect) wardSelect.value = selectedWard || '';
+    }
+
+    function openResults(filter, ward) {
+      isHubView = false;
+      activeFilter = filter || 'all';
+      selectedWard = ward || '';
+      syncFilterPills();
+      updateView();
+    }
+
+    function renderHub() {
+      var specialGrid = el('dir-hub-special');
+      var wardGrid = el('dir-hub-wards');
+      if (!specialGrid || !wardGrid) return;
+      specialGrid.textContent = '';
+      wardGrid.textContent = '';
+
+      var importantCount = allEntries.filter(function (i) { return i.type === 'important'; }).length;
+      var religiousCount = allEntries.filter(function (i) { return i.type === 'religious'; }).length;
+      var coopCount = allEntries.filter(function (i) { return i.type === 'cooperating'; }).length;
+
+      var specials = [
+        { title: 'Full Directory', meta: allEntries.length + ' total entries', icon: 'bi-grid-3x3-gap', filter: 'all', ward: '', primary: true },
+        { title: 'Important Contacts', meta: importantCount + (importantCount === 1 ? ' contact' : ' contacts'), icon: 'bi-telephone-inbound', filter: 'important', ward: '' },
+        { title: 'Consecrated & Religious', meta: religiousCount + (religiousCount === 1 ? ' entry' : ' entries'), icon: 'bi-star', filter: 'religious', ward: '' },
+        { title: 'Outside / Cooperating', meta: coopCount + (coopCount === 1 ? ' family' : ' families'), icon: 'bi-globe2', filter: 'cooperating', ward: '' }
+      ];
+
+      specials.forEach(function (s) {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'dir-hub-tile' + (s.primary ? ' dir-hub-tile--primary' : '');
+        btn.innerHTML = '<i class="bi ' + s.icon + '" aria-hidden="true"></i>';
+        var t = document.createElement('span');
+        t.className = 'dir-hub-tile-title';
+        t.textContent = s.title;
+        var m = document.createElement('span');
+        m.className = 'dir-hub-tile-meta';
+        m.textContent = s.meta;
+        btn.appendChild(t);
+        btn.appendChild(m);
+        btn.addEventListener('click', function () { openResults(s.filter, s.ward); });
+        specialGrid.appendChild(btn);
+      });
+
+      for (var w = 1; w <= 17; w++) {
+        (function (wardNum) {
+          var wStr = String(wardNum);
+          var count = allEntries.filter(function (i) {
+            return (i.type === 'family' || !i.type) && String(i.ward || '') === wStr;
+          }).length;
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'dir-hub-tile' + (count === 0 ? ' dir-hub-tile--empty' : '');
+          btn.innerHTML = '<i class="bi bi-house-heart" aria-hidden="true"></i>';
+          var t = document.createElement('span');
+          t.className = 'dir-hub-tile-title';
+          t.textContent = 'Ward ' + wardNum;
+          var m = document.createElement('span');
+          m.className = 'dir-hub-tile-meta';
+          m.textContent = count === 0 ? 'No entries yet' : (count + (count === 1 ? ' family' : ' families'));
+          btn.appendChild(t);
+          btn.appendChild(m);
+          btn.addEventListener('click', function () { openResults('family', wStr); });
+          wardGrid.appendChild(btn);
+        })(w);
+      }
+    }
+
+    function updateView() {
+      var q = String((el('dir-search') && el('dir-search').value) || '').trim();
+      var hubEl = el('dir-ward-hub');
+      var resEl = el('dir-results-wrap');
+      var activeLabel = el('dir-active-label');
+      var countEl = el('dir-count');
+
+      if (q) {
+        isHubView = false;
+      }
+
+      if (isHubView && !q) {
+        if (hubEl) hubEl.hidden = false;
+        if (resEl) resEl.hidden = true;
+        if (countEl) countEl.textContent = allEntries.length + ' total entries';
+        renderHub();
+        return;
+      }
+
+      if (hubEl) hubEl.hidden = true;
+      if (resEl) resEl.hidden = false;
+
+      if (activeLabel) {
+        if (q) activeLabel.textContent = 'Search results for "' + q + '"';
+        else if (selectedWard && activeFilter === 'family') activeLabel.textContent = 'Ward ' + selectedWard + ' Families';
+        else if (selectedWard) activeLabel.textContent = 'Ward ' + selectedWard;
+        else if (activeFilter === 'important') activeLabel.textContent = 'Important Parish Contacts';
+        else if (activeFilter === 'religious') activeLabel.textContent = 'Consecrated & Religious';
+        else if (activeFilter === 'family') activeLabel.textContent = 'All Parish Wards (1–17)';
+        else if (activeFilter === 'cooperating') activeLabel.textContent = 'Outside / Cooperating Families';
+        else activeLabel.textContent = 'Full Parish Directory';
+      }
+
+      renderGrid();
+    }
+
+    el('dir-back-hub')?.addEventListener('click', function () {
+      isHubView = true;
+      activeFilter = 'all';
+      selectedWard = '';
+      if (el('dir-search')) el('dir-search').value = '';
+      syncFilterPills();
+      updateView();
+    });
+
     function buildCard(item) {
       var card = document.createElement('article');
       card.className = 'dir-card';
+      var isFamily = item.type === 'family' || item.type === 'cooperating' || !item.type;
 
       var meta = document.createElement('div');
       meta.className = 'members-item-meta';
@@ -496,6 +744,13 @@
       }
       card.appendChild(meta);
 
+      if (isFamily) {
+        var headLbl = document.createElement('span');
+        headLbl.className = 'dir-head-label';
+        headLbl.textContent = 'Family Head';
+        card.appendChild(headLbl);
+      }
+
       var name = document.createElement('h3');
       name.textContent = item.name || '';
       card.appendChild(name);
@@ -503,7 +758,10 @@
       if (item.houseOrOrg) {
         var house = document.createElement('p');
         house.className = 'dir-house';
-        house.textContent = item.houseOrOrg;
+        if (isFamily) {
+          house.innerHTML = '<i class="bi bi-house-door" aria-hidden="true"></i> ';
+        }
+        house.appendChild(document.createTextNode(item.houseOrOrg));
         card.appendChild(house);
       }
       if (item.address) {
@@ -560,6 +818,51 @@
       }
       if (actions.childNodes.length) card.appendChild(actions);
 
+      var members = normalizeMembers(item.members);
+      if (members.length) {
+        var memWrap = document.createElement('div');
+        memWrap.className = 'dir-family-members';
+        var memHead = document.createElement('p');
+        memHead.className = 'dir-family-members-title';
+        memHead.innerHTML = '<i class="bi bi-people" aria-hidden="true"></i> ';
+        memHead.appendChild(document.createTextNode('Family Members (' + members.length + ')'));
+        memWrap.appendChild(memHead);
+
+        var ul = document.createElement('ul');
+        ul.className = 'dir-member-list';
+        members.forEach(function (m) {
+          var li = document.createElement('li');
+          li.className = 'dir-member-item';
+          var info = document.createElement('div');
+          info.className = 'dir-member-info';
+          var mName = document.createElement('span');
+          mName.className = 'dir-member-name';
+          mName.textContent = m.name;
+          var mRel = document.createElement('span');
+          mRel.className = 'dir-member-rel';
+          mRel.textContent = m.relation;
+          info.appendChild(mName);
+          info.appendChild(mRel);
+          li.appendChild(info);
+
+          if (m.phone) {
+            var mPhones = extractCallablePhones({ phone: m.phone });
+            if (mPhones.length) {
+              var mCall = document.createElement('a');
+              mCall.className = 'dir-member-call';
+              mCall.href = 'tel:' + mPhones[0].tel;
+              mCall.title = 'Call ' + m.name + ' (' + mPhones[0].display + ')';
+              mCall.setAttribute('aria-label', 'Call ' + m.name + ' at ' + mPhones[0].display);
+              mCall.innerHTML = '<i class="bi bi-telephone-fill" aria-hidden="true"></i>';
+              li.appendChild(mCall);
+            }
+          }
+          ul.appendChild(li);
+        });
+        memWrap.appendChild(ul);
+        card.appendChild(memWrap);
+      }
+
       if (isAdmin) {
         var admRow = document.createElement('div');
         admRow.className = 'dir-admin-row';
@@ -576,7 +879,7 @@
           if (!confirm('Delete "' + item.name + '" from the directory?')) return;
           allEntries = allEntries.filter(function (entry) { return entry.id !== item.id; });
           writeEntries(allEntries);
-          renderGrid();
+          updateView();
         });
         admRow.appendChild(editBtn);
         admRow.appendChild(delBtn);
@@ -594,16 +897,28 @@
       container.textContent = '';
 
       var filtered = allEntries.filter(function (item) {
+        if (!q) {
+          if (activeFilter === 'important' && item.type !== 'important') return false;
+          if (activeFilter === 'religious' && item.type !== 'religious') return false;
+          if (activeFilter === 'family' && item.type !== 'family') return false;
+          if (activeFilter === 'cooperating' && item.type !== 'cooperating') return false;
+          if (selectedWard && String(item.ward || '') !== selectedWard) return false;
+          return true;
+        }
+        // Global search always checks across full directory, including family members & relationships
+        var memText = normalizeMembers(item.members).map(function (m) {
+          return m.name + ' ' + m.relation + ' ' + m.phone;
+        }).join(' ');
+        var hay = [item.name, item.houseOrOrg, item.address, item.phone, item.email, item.type, item.ward ? 'ward ' + item.ward : '', memText]
+          .join(' ')
+          .toLowerCase();
+        if (hay.indexOf(q) === -1) return false;
         if (activeFilter === 'important' && item.type !== 'important') return false;
         if (activeFilter === 'religious' && item.type !== 'religious') return false;
         if (activeFilter === 'family' && item.type !== 'family') return false;
         if (activeFilter === 'cooperating' && item.type !== 'cooperating') return false;
         if (selectedWard && String(item.ward || '') !== selectedWard) return false;
-        if (!q) return true;
-        var hay = [item.name, item.houseOrOrg, item.address, item.phone, item.email, item.type, item.ward ? 'ward ' + item.ward : '']
-          .join(' ')
-          .toLowerCase();
-        return hay.indexOf(q) !== -1;
+        return true;
       });
 
       if (countEl) countEl.textContent = filtered.length + ' of ' + allEntries.length + ' entries';
@@ -687,6 +1002,11 @@
       el('dir-entry-phone').value = item.phone || '';
       el('dir-entry-address').value = item.address || '';
       el('dir-entry-email').value = item.email || '';
+      var editor = el('dir-members-editor');
+      if (editor) {
+        editor.textContent = '';
+        normalizeMembers(item.members).forEach(addMemberEditorRow);
+      }
       el('dir-admin-panel').hidden = false;
       el('dir-entry-form').scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -695,20 +1015,28 @@
       el('dir-entry-form').reset();
       el('dir-entry-id').value = '';
       el('dir-entry-form-title').textContent = 'Add Directory Entry';
+      var editor = el('dir-members-editor');
+      if (editor) editor.textContent = '';
     });
 
-    el('dir-search')?.addEventListener('input', renderGrid);
+    el('dir-search')?.addEventListener('input', function () {
+      if (!String(el('dir-search').value || '').trim() && !selectedWard && activeFilter === 'all') {
+        isHubView = true;
+      }
+      updateView();
+    });
     document.querySelectorAll('[data-dir-filter]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        document.querySelectorAll('[data-dir-filter]').forEach(function (b) { b.classList.remove('active'); });
-        btn.classList.add('active');
+        isHubView = false;
         activeFilter = btn.getAttribute('data-dir-filter') || 'all';
-        renderGrid();
+        syncFilterPills();
+        updateView();
       });
     });
     wardSelect?.addEventListener('change', function () {
+      isHubView = false;
       selectedWard = wardSelect.value || '';
-      renderGrid();
+      updateView();
     });
 
     function renderAuthList() {
@@ -771,7 +1099,8 @@
         phone: rawPhone,
         phones: phones,
         address: String(el('dir-entry-address').value || '').trim(),
-        email: String(el('dir-entry-email').value || '').trim()
+        email: String(el('dir-entry-email').value || '').trim(),
+        members: readMemberEditorRows()
       };
 
       var idx = allEntries.findIndex(function (item) { return item.id === entry.id; });
@@ -794,12 +1123,14 @@
       el('dir-entry-form').reset();
       el('dir-entry-id').value = '';
       el('dir-entry-form-title').textContent = 'Add Directory Entry';
+      var memEd = el('dir-members-editor');
+      if (memEd) memEd.textContent = '';
       setStatus(
         'dir-admin-status',
         'Saved "' + entry.name + '" locally' + (phones.length ? ' & enabled mock login for ' + phones.join(', ') : '') + '.',
         'success'
       );
-      renderGrid();
+      updateView();
       renderAuthList();
     });
 
@@ -856,7 +1187,8 @@
               phones: phones,
               email: String(raw.email || '').slice(0, 150),
               address: String(raw.address || '').slice(0, 500),
-              notes: String(raw.notes || '').slice(0, 300)
+              notes: String(raw.notes || '').slice(0, 300),
+              members: normalizeMembers(raw.members)
             });
             phones.forEach(function (ph) {
               if (!seenPhones[ph]) {
@@ -880,7 +1212,7 @@
             'Imported ' + allEntries.length + ' entries & ' + authList.length + ' allowed numbers into this browser!',
             'success'
           );
-          renderGrid();
+          updateView();
           renderAuthList();
         } catch (err) {
           setStatus('dir-admin-status', 'Import failed: ' + (err && err.message ? err.message : err), 'error');
@@ -907,7 +1239,7 @@
       authList = writeAuthList(DEFAULT_AUTH);
       writeEntries(allEntries);
       setStatus('dir-admin-status', 'Reset to sample demo data.', 'success');
-      renderGrid();
+      updateView();
       renderAuthList();
     });
 

@@ -197,31 +197,52 @@
             </div>
           </header>
 
-          <!-- Search & Ward Filter Controls -->
+          <!-- Search Full Directory Bar -->
           <div class="dir-toolbar">
             <div class="search-input-box">
               <i class="bi bi-search" aria-hidden="true"></i>
-              <input id="dir-search" type="search" placeholder="Search by name, house, phone, ward, or congregation…">
+              <input id="dir-search" type="search" placeholder="Search name, member, house, phone, or ward…">
             </div>
             <span id="dir-count" class="dir-count"></span>
           </div>
 
-          <div id="dir-filters" class="filter-bar dir-filters" role="group" aria-label="Filter directory">
-            <button type="button" class="filter-pill active" data-dir-filter="all">All</button>
-            <button type="button" class="filter-pill" data-dir-filter="important">Important Contacts</button>
-            <button type="button" class="filter-pill" data-dir-filter="religious">Consecrated &amp; Priests</button>
-            <button type="button" class="filter-pill" data-dir-filter="family">Wards 1–17</button>
-            <button type="button" class="filter-pill" data-dir-filter="cooperating">Outside / Cooperating</button>
-            <select id="dir-ward-select" class="dir-ward-select" aria-label="Filter by Ward">
-              <option value="">All Wards (1–17)</option>
-            </select>
-          </div>
+          <!-- Step 1: Select Ward or Section (shown first before listing cards) -->
+          <section id="dir-ward-hub" class="dir-hub" aria-label="Choose a ward or section">
+            <div class="dir-hub-head">
+              <h3>Choose a Ward or Section</h3>
+              <p class="members-muted">Select a ward below to browse families, or use the search bar above to search the full directory.</p>
+            </div>
+            <div id="dir-hub-special" class="dir-hub-grid dir-hub-grid--special"></div>
+            <h4 class="dir-hub-subhead">Parish Wards (1–17)</h4>
+            <div id="dir-hub-wards" class="dir-hub-grid dir-hub-grid--wards"></div>
+          </section>
 
-          <!-- Grouped Directory Sections -->
-          <div id="dir-grid" class="dir-sections"></div>
-          <p id="dir-empty" class="members-muted" style="text-align:center; padding:2rem 0;" hidden>
-            No matching directory entries found.
-          </p>
+          <!-- Results Controls & Back Button (shown after selecting a ward/section or searching) -->
+          <div id="dir-results-wrap" hidden>
+            <div class="dir-results-bar">
+              <button type="button" id="dir-back-hub" class="btn btn-outline-navy dir-back-btn">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i> All Wards &amp; Sections
+              </button>
+              <span id="dir-active-label" class="dir-active-label"></span>
+            </div>
+
+            <div id="dir-filters" class="filter-bar dir-filters" role="group" aria-label="Filter directory">
+              <button type="button" class="filter-pill active" data-dir-filter="all">All</button>
+              <button type="button" class="filter-pill" data-dir-filter="important">Important Contacts</button>
+              <button type="button" class="filter-pill" data-dir-filter="religious">Consecrated &amp; Priests</button>
+              <button type="button" class="filter-pill" data-dir-filter="family">Wards 1–17</button>
+              <button type="button" class="filter-pill" data-dir-filter="cooperating">Outside / Cooperating</button>
+              <select id="dir-ward-select" class="dir-ward-select" aria-label="Filter by Ward">
+                <option value="">All Wards (1–17)</option>
+              </select>
+            </div>
+
+            <!-- Grouped Directory Sections -->
+            <div id="dir-grid" class="dir-sections"></div>
+            <p id="dir-empty" class="members-muted" style="text-align:center; padding:2rem 0;" hidden>
+              No matching directory entries found.
+            </p>
+          </div>
 
           <!-- Admin-Only Panel -->
           <section id="dir-admin-panel" class="members-admin-panel" hidden>
@@ -255,7 +276,7 @@
                   </div>
                 </div>
                 <div class="composer-field">
-                  <label for="dir-entry-name">Full Name *</label>
+                  <label for="dir-entry-name">Full Name / Family Head *</label>
                   <input id="dir-entry-name" type="text" required maxlength="200">
                 </div>
                 <div class="composer-field">
@@ -274,6 +295,14 @@
                 <div class="composer-field">
                   <label for="dir-entry-email">Email (optional)</label>
                   <input id="dir-entry-email" type="email" maxlength="150">
+                </div>
+                <div class="composer-field">
+                  <div class="dir-members-editor-head">
+                    <label>Family Members (Relationship to Head)</label>
+                    <button type="button" id="dir-add-member-row" class="dir-edit-btn">+ Add Member</button>
+                  </div>
+                  <div id="dir-members-editor" class="dir-members-editor"></div>
+                  <span class="composer-hint">Optional — shown as a list inside the family card.</span>
                 </div>
                 <div class="composer-btn-row">
                   <button type="submit" class="btn btn-primary">Save Entry</button>
