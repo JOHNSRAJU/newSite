@@ -208,15 +208,17 @@
 
           <div id="dir-filters" class="filter-bar dir-filters" role="group" aria-label="Filter directory">
             <button type="button" class="filter-pill active" data-dir-filter="all">All</button>
+            <button type="button" class="filter-pill" data-dir-filter="important">Important Contacts</button>
             <button type="button" class="filter-pill" data-dir-filter="religious">Consecrated &amp; Priests</button>
+            <button type="button" class="filter-pill" data-dir-filter="family">Wards 1–17</button>
             <button type="button" class="filter-pill" data-dir-filter="cooperating">Outside / Cooperating</button>
             <select id="dir-ward-select" class="dir-ward-select" aria-label="Filter by Ward">
               <option value="">All Wards (1–17)</option>
             </select>
           </div>
 
-          <!-- Directory Grid -->
-          <div id="dir-grid" class="dir-grid"></div>
+          <!-- Grouped Directory Sections -->
+          <div id="dir-grid" class="dir-sections"></div>
           <p id="dir-empty" class="members-muted" style="text-align:center; padding:2rem 0;" hidden>
             No matching directory entries found.
           </p>
@@ -237,6 +239,7 @@
                   <label for="dir-entry-type">Group *</label>
                   <select id="dir-entry-type" required>
                     <option value="family">Ward Family</option>
+                    <option value="important">Important Parish Contact</option>
                     <option value="cooperating">Outside / Cooperating Family</option>
                     <option value="religious">Priest / Sister / Religious</option>
                   </select>
