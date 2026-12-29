@@ -4792,6 +4792,10 @@ body.has-site-banner main {
   gap: 0.65rem;
 }
 
+.dir-header-actions [hidden] {
+  display: none;
+}
+
 .dir-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -4813,6 +4817,9 @@ body.has-site-banner main {
 }
 
 .dir-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
   justify-content: flex-start;
   margin-bottom: 1.5rem;
   align-items: center;
