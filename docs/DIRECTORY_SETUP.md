@@ -5,7 +5,8 @@ The **Parish Directory** (`directory.html`) currently runs in **client-side mock
 > **Important:** Mock mode is strictly for **local testing and preview**. It does **not** provide real server-side authentication. Real parishioners' phone numbers and addresses are **never committed to this public GitHub repository**.
 
 ## Demo Login
-- **Admin mobile number:** `7034863808` (also accepts `+917034863808`)
+- **Admin mobile number:** `7034863808` (also accepts `+917034863808`) — full directory + Admin Panel
+- **Member mobile number:** `7034863809` (also accepts `+917034863809`) — read-only directory view
 - **Demo OTP code:** `123456`
 
 ## How Data Is Stored

@@ -2,7 +2,10 @@
  * Elamthottam Pally — Parish Directory (Mock Local Mode, no Firebase)
  *
  * Notes:
- * - Uses a hardcoded mock admin login (+917034863808) with demo OTP "123456".
+ * - Uses hardcoded mock logins:
+ *     Admin:  +917034863808 (full directory + Admin Panel)
+ *     Member: +917034863809 (read-only directory view)
+ *   with demo OTP "123456".
  * - Stores directory entries and allowed phone numbers in browser localStorage
  *   and the current login session in sessionStorage.
  * - Zero real parishioner data is committed to this public repository.
@@ -15,6 +18,7 @@
   'use strict';
 
   var MOCK_ADMIN_PHONE = '+917034863808';
+  var MOCK_MEMBER_PHONE = '+917034863809';
   var MOCK_OTP = '123456';
   var STORAGE_ENTRIES_KEY = 'elamthottam_dir_entries_v1';
   var STORAGE_AUTH_KEY = 'elamthottam_dir_auth_v1';
@@ -26,6 +30,13 @@
       role: 'admin',
       active: true,
       name: 'Parish Admin'
+    },
+    {
+      phone: MOCK_MEMBER_PHONE,
+      role: 'member',
+      active: true,
+      name: 'Sample Member',
+      ward: '1'
     }
   ];
 
@@ -36,12 +47,25 @@
       type: 'religious',
       ward: '',
       serial: '1',
-      name: 'Sample Consecrated Entry',
-      houseOrOrg: 'Congregation (Demo Placeholder)',
+      name: 'Rev. Fr. Sample Thomas',
+      houseOrOrg: 'Congregation of St. Antony (Mock)',
       phone: '7034863808',
       phones: [MOCK_ADMIN_PHONE],
-      email: '',
-      address: 'Use Admin Panel -> Import Seed JSON to load your private local directory.',
+      email: 'admin.demo@example.com',
+      address: 'Elamthottam, Pala, Kerala 686651 (Demo)',
+      notes: 'Mock admin entry for preview mode.'
+    },
+    {
+      id: 'sample-religious-2',
+      type: 'religious',
+      ward: '',
+      serial: '2',
+      name: 'Sr. Sample Mary Grace',
+      houseOrOrg: 'Convent of Hope (Mock)',
+      phone: '',
+      phones: [],
+      email: 'sister.demo@example.com',
+      address: 'Mission House, Ernakulam (Demo)',
       notes: 'Placeholder entry for mock preview mode.'
     },
     {
@@ -49,26 +73,65 @@
       type: 'family',
       ward: '1',
       serial: '1',
-      name: 'Sample Family One',
-      houseOrOrg: 'Sample House, Elamthottam',
-      phone: '',
-      phones: [],
-      email: '',
-      address: 'Ward 1 (Demo Placeholder)',
-      notes: 'Placeholder entry for mock preview mode.'
+      name: 'Sample Member Family',
+      houseOrOrg: 'Demo House, Elamthottam',
+      phone: '7034863809',
+      phones: [MOCK_MEMBER_PHONE],
+      email: 'member.demo@example.com',
+      address: 'Ward 1, Near Parish Hall, Elamthottam (Demo)',
+      notes: 'Mock member login (7034863809) — read-only view.'
     },
     {
       id: 'sample-family-2',
       type: 'family',
-      ward: '2',
-      serial: '1',
-      name: 'Sample Family Two',
-      houseOrOrg: 'Sample House, Elamthottam',
+      ward: '1',
+      serial: '2',
+      name: 'Sample Family Joseph',
+      houseOrOrg: 'Hill View House (Mock)',
       phone: '',
       phones: [],
       email: '',
-      address: 'Ward 2 (Demo Placeholder)',
+      address: 'Ward 1, Elamthottam, Pala 686651 (Demo)',
       notes: 'Placeholder entry for mock preview mode.'
+    },
+    {
+      id: 'sample-family-3',
+      type: 'family',
+      ward: '2',
+      serial: '1',
+      name: 'Sample Family Kurian',
+      houseOrOrg: 'Green Valley House (Mock)',
+      phone: '',
+      phones: [],
+      email: '',
+      address: 'Ward 2, Elamthottam, Pala 686651 (Demo)',
+      notes: 'Placeholder entry for mock preview mode.'
+    },
+    {
+      id: 'sample-family-4',
+      type: 'family',
+      ward: '3',
+      serial: '1',
+      name: 'Sample Family Mathew',
+      houseOrOrg: 'Palm Grove House (Mock)',
+      phone: '',
+      phones: [],
+      email: '',
+      address: 'Ward 3, Elamthottam, Pala 686651 (Demo)',
+      notes: 'Placeholder entry for mock preview mode.'
+    },
+    {
+      id: 'sample-cooperating-1',
+      type: 'cooperating',
+      ward: '5',
+      serial: '1',
+      name: 'Sample Family George',
+      houseOrOrg: 'City Residence (Mock)',
+      phone: '',
+      phones: [],
+      email: 'george.demo@example.com',
+      address: 'Kakkanad, Kochi, Kerala (Outside / Demo)',
+      notes: 'Placeholder cooperating family entry.'
     }
   ];
 
@@ -108,7 +171,13 @@
   function readEntries() {
     try {
       var saved = safeParseArray(localStorage.getItem(STORAGE_ENTRIES_KEY));
-      if (saved) return saved;
+      if (saved) {
+        // Upgrade older 3-item placeholder cache automatically while leaving real imports untouched.
+        var onlyOldSamples = saved.length > 0 && saved.every(function (item) {
+          return item && typeof item.id === 'string' && item.id.indexOf('sample-') === 0;
+        });
+        if (!onlyOldSamples || saved.length >= DEFAULT_ENTRIES.length) return saved;
+      }
     } catch { /* ignore storage errors */ }
     return DEFAULT_ENTRIES.slice();
   }
@@ -134,6 +203,15 @@
         phone: MOCK_ADMIN_PHONE,
         role: 'admin',
         active: true
+      });
+    }
+    if (!out.some(function (item) { return item && item.phone === MOCK_MEMBER_PHONE; })) {
+      out.push({
+        phone: MOCK_MEMBER_PHONE,
+        role: 'member',
+        active: true,
+        name: 'Sample Member',
+        ward: '1'
       });
     }
     return out;
@@ -494,7 +572,7 @@
         var label = document.createElement('span');
         label.textContent = d.phone + (d.name ? ' — ' + d.name : '') + ' (' + d.role + (d.active ? '' : ', off') + ')';
         row.appendChild(label);
-        if (d.phone !== MOCK_ADMIN_PHONE && d.phone !== currentPhone) {
+        if (d.phone !== MOCK_ADMIN_PHONE && d.phone !== MOCK_MEMBER_PHONE && d.phone !== currentPhone) {
           var rm = document.createElement('button');
           rm.type = 'button';
           rm.className = 'members-del-btn';
