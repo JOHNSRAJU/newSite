@@ -405,16 +405,18 @@
     var activeFilter = 'all';
     var selectedWard = '';
 
-    // Populate ward dropdown 1–17
+    // Populate ward dropdowns 1–17
     var wardSelect = el('dir-ward-select');
-    if (wardSelect) {
+    var quickWardSelect = el('dir-quick-ward');
+    [wardSelect, quickWardSelect].forEach(function (sel) {
+      if (!sel) return;
       for (var w = 1; w <= 17; w++) {
         var opt = document.createElement('option');
         opt.value = String(w);
         opt.textContent = 'Ward ' + w;
-        wardSelect.appendChild(opt);
+        sel.appendChild(opt);
       }
-    }
+    });
 
     function findMember(phone) {
       return authList.find(function (m) { return m.phone === phone; }) || null;
@@ -608,6 +610,7 @@
         b.classList.toggle('active', (b.getAttribute('data-dir-filter') || 'all') === activeFilter);
       });
       if (wardSelect) wardSelect.value = selectedWard || '';
+      if (quickWardSelect) quickWardSelect.value = selectedWard || '';
     }
 
     function openResults(filter, ward) {
@@ -698,6 +701,14 @@
 
       if (hubEl) hubEl.hidden = true;
       if (resEl) resEl.hidden = false;
+
+      var isFocusedSection = !q && (Boolean(selectedWard) || activeFilter !== 'all');
+      var filtersEl = el('dir-filters');
+      if (filtersEl) filtersEl.hidden = isFocusedSection;
+      if (quickWardSelect) {
+        quickWardSelect.hidden = !(isFocusedSection && activeFilter === 'family' && selectedWard);
+        if (!quickWardSelect.hidden) quickWardSelect.value = selectedWard;
+      }
 
       if (activeLabel) {
         if (q) activeLabel.textContent = 'Search results for "' + q + '"';
@@ -965,22 +976,25 @@
         groups.push({ title: 'Outside / Cooperating Families', icon: 'bi-globe2', items: coopItems });
       }
 
+      var singleFocusedGroup = groups.length === 1 && !q && (Boolean(selectedWard) || activeFilter !== 'all');
       groups.forEach(function (g) {
         var section = document.createElement('section');
         section.className = 'dir-group';
 
-        var head = document.createElement('div');
-        head.className = 'dir-group-head';
-        var h3 = document.createElement('h3');
-        h3.className = 'dir-group-title';
-        h3.innerHTML = '<i class="bi ' + g.icon + '" aria-hidden="true"></i> ';
-        h3.appendChild(document.createTextNode(g.title));
-        var count = document.createElement('span');
-        count.className = 'dir-group-count';
-        count.textContent = g.items.length + (g.items.length === 1 ? ' entry' : ' entries');
-        head.appendChild(h3);
-        head.appendChild(count);
-        section.appendChild(head);
+        if (!singleFocusedGroup) {
+          var head = document.createElement('div');
+          head.className = 'dir-group-head';
+          var h3 = document.createElement('h3');
+          h3.className = 'dir-group-title';
+          h3.innerHTML = '<i class="bi ' + g.icon + '" aria-hidden="true"></i> ';
+          h3.appendChild(document.createTextNode(g.title));
+          var count = document.createElement('span');
+          count.className = 'dir-group-count';
+          count.textContent = g.items.length + (g.items.length === 1 ? ' entry' : ' entries');
+          head.appendChild(h3);
+          head.appendChild(count);
+          section.appendChild(head);
+        }
 
         var grid = document.createElement('div');
         grid.className = 'dir-grid';
@@ -1036,6 +1050,14 @@
     wardSelect?.addEventListener('change', function () {
       isHubView = false;
       selectedWard = wardSelect.value || '';
+      if (quickWardSelect) quickWardSelect.value = selectedWard;
+      updateView();
+    });
+    quickWardSelect?.addEventListener('change', function () {
+      isHubView = false;
+      activeFilter = 'family';
+      selectedWard = quickWardSelect.value || '';
+      syncFilterPills();
       updateView();
     });
 
